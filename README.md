@@ -18,7 +18,7 @@ O instalador faz o resto:
 | Passo | O que faz |
 |---|---|
 | 1 | Baixa o `AgenteImpressao.exe` para `C:\AgenteImpressao` |
-| 2 | Acha a impressora. Se ela não estiver instalada mas o aparelho USB estiver ligado, instala com o driver do Windows |
+| 2 | Acha a impressora. Se ela não estiver instalada mas o aparelho USB estiver ligado, instala com o driver do Windows. Também aceita impressora **Bluetooth** (opção B: lista os aparelhos pareados e a porta COM de cada um) e **de rede** (opção R: digita o IP) |
 | 3 | Confere o endereço e o token no servidor |
 | 4 | Imprime um cupom "TESTE OK" |
 | 5 | Cria a tarefa agendada **AgenteImpressao**: abre o agente quando o Windows inicia e volta a abrir em até 5 minutos se ele fechar ou travar |

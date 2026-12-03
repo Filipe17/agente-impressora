@@ -15,7 +15,7 @@ Uso:
   InstalarAgente.exe --desinstalar    tira a tarefa agendada e fecha o agente
 
 Opções para instalar sem perguntas (todas opcionais):
-  --pasta C:\\AgenteImpressao  --servidor URL  --token TOKEN  --impressora NOME
+  --pasta C:\\AgenteImpressao  --servidor URL  --token TOKEN  --impressora NOME|COM4|IP
   --exe-local CAMINHO (usa este .exe em vez de baixar)  --sem-teste  --sem-tarefa  --sim
 """
 import argparse
@@ -237,42 +237,136 @@ def instalar_impressora_generica(porta, nome='POS-80'):
     return nome
 
 
+def portas_com():
+    """Portas COM do PC: [{'porta': 'COM4', 'nome': 'MY-7779', 'bluetooth': True}, ...].
+    Nas portas Bluetooth, o nome é o do aparelho pareado. As portas Bluetooth de
+    ENTRADA (sem aparelho, MAC 000000000000) ficam de fora: não servem para imprimir."""
+    cod, saida, _ = powershell(
+        "$bt = @{}; Get-PnpDevice -Class Bluetooth -ErrorAction SilentlyContinue | "
+        "Where-Object { $_.InstanceId -match 'DEV_([0-9A-F]{12})' } | "
+        "ForEach-Object { $null = $_.InstanceId -match 'DEV_([0-9A-F]{12})'; $bt[$matches[1]] = $_.FriendlyName }; "
+        "Get-CimInstance Win32_PnPEntity | Where-Object { $_.Name -match '\\((COM\\d+)\\)' } | ForEach-Object { "
+        "  $null = $_.Name -match '\\((COM\\d+)\\)'; $com = $matches[1]; $id = [string]$_.PNPDeviceID; "
+        "  if ($id -like 'BTHENUM*') { "
+        "    if ($id -match '&([0-9A-F]{12})_') { $mac = $matches[1] } else { $mac = '' }; "
+        "    if (-not $mac -or $mac -eq '000000000000') { return }; "
+        "    $n = $bt[$mac]; if (-not $n) { $n = 'Bluetooth ' + $mac }; \"$com`t$n`t1\" "
+        "  } else { \"$com`t$($_.Name)`t0\" } }")
+    lista = []
+    if cod == 0:
+        for linha in saida.splitlines():
+            partes = linha.strip().split('\t')
+            if len(partes) == 3:
+                lista.append({'porta': partes[0], 'nome': partes[1], 'bluetooth': partes[2] == '1'})
+    lista.sort(key=lambda x: (not x['bluetooth'], int(re.sub(r'\D', '', x['porta']) or 0)))
+    return lista
+
+
+def escolher_bluetooth():
+    """('serial', 'COM4', 'MY-7779 (Bluetooth, COM4)') ou None para voltar."""
+    while True:
+        falar()
+        falar('   Para impressora Bluetooth: ligue a impressora e pareie no Windows antes')
+        falar('   (Configurações → Bluetooth e dispositivos → Adicionar dispositivo; PIN 0000 ou 1234).')
+        portas = portas_com()
+        if not portas:
+            falar('   Nenhuma porta COM encontrada (nenhuma impressora Bluetooth pareada).')
+            if not sim_ou_nao('   Já pareei. Procurar de novo?'):
+                return None
+            continue
+        falar('   Portas encontradas:')
+        for i, p in enumerate(portas, 1):
+            tipo = 'Bluetooth' if p['bluetooth'] else 'serial'
+            falar(f'     {i}. {p["nome"]}   ({tipo}, {p["porta"]})')
+        falar('     0. Voltar')
+        esc = perguntar('   Digite o número da impressora', '1')
+        if esc == '0':
+            return None
+        if esc.isdigit() and 1 <= int(esc) <= len(portas):
+            p = portas[int(esc) - 1]
+            tipo = 'Bluetooth' if p['bluetooth'] else 'serial'
+            return 'serial', p['porta'], f'{p["nome"]} ({tipo}, {p["porta"]})'
+        falar('   Número inválido.')
+
+
+def escolher_rede():
+    """('rede', '192.168.0.100:9100', ...) ou None para voltar."""
+    while True:
+        ip = perguntar('   IP da impressora (ex.: 192.168.0.100; Enter para voltar)').replace(' ', '')
+        if not ip:
+            return None
+        if re.fullmatch(r'[A-Za-z0-9.\-]+(:\d{1,5})?', ip):
+            return 'rede', ip, f'rede {ip}'
+        falar('   Endereço inválido.')
+
+
+def impressora_informada(texto):
+    """--impressora: nome no Windows, COM4 (serial/Bluetooth) ou IP (rede)."""
+    t = texto.strip()
+    if re.fullmatch(r'COM\d+(:\d+)?', t, re.I):
+        return 'serial', t.upper(), t.upper()
+    if re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?', t):
+        return 'rede', t, f'rede {t}'
+    return 'windows', t, t
+
+
 def escolher_impressora():
+    """(conexao, endereco, rotulo)."""
     titulo('2/5  Impressora')
     if args.impressora:
         falar(f'   Usando a impressora informada: {args.impressora}')
-        return args.impressora
+        return impressora_informada(args.impressora)
     while True:
         lista = impressoras_windows()
         termicas = [p for p in lista if p['termica']]
         if len(termicas) == 1 and sim_ou_nao(
                 f'   Encontrei a impressora "{termicas[0]["nome"]}" (porta {termicas[0]["porta"]}). Usar esta?'):
-            return termicas[0]['nome']
-        if lista and not (len(termicas) == 1 and args.sim):
+            return 'windows', termicas[0]['nome'], termicas[0]['nome']
+        if args.sim and len(termicas) == 1:
+            return 'windows', termicas[0]['nome'], termicas[0]['nome']
+        if args.sim and not lista:
+            parar_com_erro('Sem impressora para configurar (use --impressora).')
+        if lista:
             falar('   Impressoras instaladas no Windows:')
             for i, p in enumerate(lista, 1):
                 falar(f'     {i}. {p["nome"]}   (porta {p["porta"]}){"  ← térmica" if p["termica"] else ""}')
-            falar('     0. Nenhuma destas (instalar a impressora agora)')
-            esc = perguntar('   Digite o número da impressora', '1')
-            if esc.isdigit() and 1 <= int(esc) <= len(lista):
-                return lista[int(esc) - 1]['nome']
-            if esc != '0':
-                falar('   Número inválido.')
-                continue
-        # Nenhuma impressora (ou "0"): tenta instalar pelo aparelho USB ligado
+        else:
+            falar('   Nenhuma impressora instalada no Windows.')
+        falar('     B. Impressora Bluetooth (ou porta COM)')
+        falar('     R. Impressora de rede (por IP)')
+        falar('     0. Impressora USB que não está na lista (instalar agora)')
+        esc = perguntar('   Digite o número ou a letra', '1' if lista else 'B').strip().upper()
+        if esc.isdigit() and 1 <= int(esc) <= len(lista):
+            p = lista[int(esc) - 1]
+            return 'windows', p['nome'], p['nome']
+        if esc == 'B':
+            r = escolher_bluetooth()
+            if r:
+                return r
+            continue
+        if esc == 'R':
+            r = escolher_rede()
+            if r:
+                return r
+            continue
+        if esc != '0':
+            falar('   Opção inválida.')
+            continue
+        # "0": tenta instalar pelo aparelho USB ligado
         livres = portas_usb_livres()
         if livres:
             falar(f'   O Windows vê um aparelho de impressora USB sem impressora instalada (porta {livres[0]}).')
             if sim_ou_nao('   Instalar a impressora agora com o driver do Windows?'):
                 try:
-                    return instalar_impressora_generica(livres[0])
+                    nome = instalar_impressora_generica(livres[0])
+                    return 'windows', nome, nome
                 except Exception as e:
                     falar(f'   ❌ {e}')
         else:
-            falar('   Nenhuma impressora encontrada.')
+            falar('   Nenhum aparelho de impressora USB encontrado.')
             falar('   • Confira se a impressora está LIGADA e com o cabo USB no PC.')
             falar('   • Se o fabricante mandou um driver (CD/pendrive/site), instale ele agora.')
-        if args.sim or not sim_ou_nao('   Procurar de novo?'):
+        if not sim_ou_nao('   Procurar de novo?'):
             parar_com_erro('Sem impressora para configurar.')
 
 
@@ -345,7 +439,7 @@ def instalar():
         except Exception:
             cfg = {}
 
-    impressora = escolher_impressora()
+    conexao, endereco, impressora = escolher_impressora()
     falar(f'   ✅ Impressora: {impressora}')
 
     titulo('3/5  Sistema (servidor e token)')
@@ -380,7 +474,7 @@ def instalar():
 
     # Grava a configuração (mantém outros campos que já existirem)
     imp = dict(cfg.get('impressora') or {})
-    imp.update({'conexao': 'windows', 'endereco': impressora})
+    imp.update({'conexao': conexao, 'endereco': endereco})
     for k, v in {'cortar_papel': True, 'linhas_finais': 3, 'pausa_entre_cupons': 2,
                  'segundos_por_linha': 0.08}.items():
         imp.setdefault(k, v)

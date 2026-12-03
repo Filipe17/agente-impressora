@@ -19,7 +19,6 @@ Opções para instalar sem perguntas (todas opcionais):
   --exe-local CAMINHO (usa este .exe em vez de baixar)  --sem-teste  --sem-tarefa  --sim
 """
 import argparse
-import getpass
 import json
 import os
 import re
@@ -155,9 +154,16 @@ def conferir_servidor(servidor, token):
             return False, 'o servidor recusou o token (confira TOKEN_AGENTE no Railway)'
         if e.code == 404:
             return False, 'esse endereço não é do sistema (rota de impressão não encontrada)'
+        if e.code == 400:
+            return False, 'o servidor recusou o pedido (HTTP 400): confira se o token foi colado certo'
         return False, f'o servidor respondeu com erro HTTP {e.code}'
     except Exception as e:
         return False, f'sem contato com o servidor ({e})'
+
+
+def limpar_token(t):
+    """Tira espaços e caracteres invisíveis (ex.: Ctrl+V vira \x16 em alguns consoles)."""
+    return ''.join(c for c in (t or '') if c.isprintable() and not c.isspace())
 
 
 def normalizar_servidor(s):
@@ -343,7 +349,8 @@ def instalar():
         if not servidor:
             servidor = normalizar_servidor(perguntar('   Endereço do sistema (ex.: https://minhaloja.up.railway.app)'))
         if not token:
-            token = args.token if args.sim else getpass.getpass('   Token do agente (TOKEN_AGENTE do Railway, não aparece): ').strip()
+            token = args.token if args.sim else perguntar('   Token do agente (TOKEN_AGENTE do Railway)')
+        token = limpar_token(token)
         if not servidor or not token:
             if args.sim:
                 parar_com_erro('Informe --servidor e --token.')

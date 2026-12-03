@@ -120,14 +120,23 @@ def abrir_url(req, timeout=30):
         return urllib.request.urlopen(req, timeout=timeout, context=ssl._create_unverified_context())
 
 
-def baixar_agente(destino):
-    req = urllib.request.Request(f'https://api.github.com/repos/{REPO}/releases/latest',
-                                 headers={'User-Agent': 'InstalarAgente', 'Accept': 'application/vnd.github+json'})
+def ultima_tag():
+    """Tag da última versão, pelo redirecionamento de /releases/latest.
+    Não usa a API do GitHub, que limita a 60 pedidos por hora por internet."""
+    req = urllib.request.Request(f'https://github.com/{REPO}/releases/latest',
+                                 headers={'User-Agent': 'InstalarAgente'}, method='HEAD')
     with abrir_url(req) as r:
-        rel = json.loads(r.read().decode('utf-8'))
-    url = next((a['browser_download_url'] for a in rel.get('assets', []) if a.get('name') == NOME_EXE), None)
-    if not url:
-        raise RuntimeError(f'a última versão ({rel.get("tag_name")}) não tem o {NOME_EXE}')
+        final = r.geturl()
+    m = re.search(r'/releases/tag/([^/?#]+)', final)
+    if not m:
+        raise RuntimeError('não achei a última versão no GitHub')
+    return m.group(1)
+
+
+def baixar_agente(destino):
+    tag = ultima_tag()
+    url = f'https://github.com/{REPO}/releases/download/{tag}/{NOME_EXE}'
+    rel = {'tag_name': tag}
     falar(f'   Versão {rel.get("tag_name", "?")} — baixando...')
     tmp = destino + '.baixando'
     with abrir_url(urllib.request.Request(url, headers={'User-Agent': 'InstalarAgente'}), timeout=300) as r, \

@@ -508,16 +508,17 @@ def _versao_tupla(v):
 
 
 def ultima_versao():
-    """(versao, url_do_exe) da última release no GitHub, ou None."""
-    req = urllib.request.Request(f'https://api.github.com/repos/{REPO}/releases/latest',
-                                 headers={'User-Agent': f'AgenteImpressao/{VERSAO}',
-                                          'Accept': 'application/vnd.github+json'})
+    """(versao, url_do_exe) da última release no GitHub, ou None.
+    Usa o redirecionamento de /releases/latest (a API limita 60 pedidos/hora)."""
+    req = urllib.request.Request(f'https://github.com/{REPO}/releases/latest',
+                                 headers={'User-Agent': f'AgenteImpressao/{VERSAO}'}, method='HEAD')
     with abrir_url(req, timeout=20) as r:
-        dados = json.loads(r.read().decode('utf-8'))
-    for a in dados.get('assets', []):
-        if a.get('name') == NOME_EXE:
-            return dados.get('tag_name', '').lstrip('v'), a.get('browser_download_url')
-    return None
+        final = r.geturl()
+    m = re.search(r'/releases/tag/([^/?#]+)', final)
+    if not m:
+        return None
+    tag = m.group(1)
+    return tag.lstrip('v'), f'https://github.com/{REPO}/releases/download/{tag}/{NOME_EXE}'
 
 
 def baixar_arquivo(url, destino):

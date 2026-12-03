@@ -1,0 +1,16 @@
+{
+  "_ajuda": "conexao: windows | rede | serial | ble | arquivo. tipos: [] imprime tudo, ou ['cozinha'] / ['conta'].",
+  "servidor": "https://SEU-APP.up.railway.app/",
+  "token": "COLE-AQUI-O-TOKEN_AGENTE",
+  "tipos": [],
+  "intervalo_seg": 2,
+  "atualizar_automatico": true,
+  "impressora": {
+    "conexao": "windows",
+    "endereco": "POS-80",
+    "cortar_papel": true,
+    "linhas_finais": 3,
+    "pausa_entre_cupons": 2,
+    "segundos_por_linha": 0.08
+  }
+}

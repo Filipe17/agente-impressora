@@ -1,0 +1,11 @@
+# Configuração com token: nunca vai para o Git
+agente_config.json
+logs/
+impressoes_simuladas/
+build/
+dist/
+*.spec
+ferramentas/icone.ico
+__pycache__/
+*.pyc
+.venv/

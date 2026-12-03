@@ -1,0 +1,53 @@
+# Gera AgenteImpressao.exe e InstalarAgente.exe e publica numa Release.
+# Para lançar uma versão nova:  git tag v1.0.1  &&  git push origin v1.0.1
+# Os agentes instalados se atualizam sozinhos em até 24 horas.
+name: Gerar versão
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Instalar dependências
+        run: python -m pip install -r requirements.txt
+
+      - name: Gravar a versão da tag
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart('v')
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "Tag inválida: use v1.2.3" }
+          Set-Content -Path agente/versao.py -Encoding utf8 -Value @(
+            "VERSAO = `"$v`"",
+            "REPO = `"${{ github.repository }}`""
+          )
+
+      - name: Gerar os .exe
+        shell: cmd
+        run: ferramentas\build.bat
+
+      - name: Conferir os .exe
+        shell: pwsh
+        run: |
+          $v = (& dist\AgenteImpressao.exe --versao | Out-String).Trim()
+          Write-Host "Versão do agente: $v"
+          if ($v -ne "${{ github.ref_name }}".TrimStart('v')) { throw "Versão errada no .exe: $v" }
+
+      - name: Publicar a Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/AgenteImpressao.exe
+            dist/InstalarAgente.exe
+          generate_release_notes: true

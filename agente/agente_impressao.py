@@ -160,9 +160,27 @@ def sem_acentos(s):
 
 def cupom_bytes(texto, cortar=True, linhas_finais=4):
     b = bytearray([0x1B, 0x40])                 # inicializa
-    for ch in sem_acentos(str(texto or '')):
-        c = ord(ch)
-        b.append(c if c < 256 else 0x3F)        # fora do latin-1 vira '?'
+    texto = str(texto or '')
+
+    def _txt(t):
+        for ch in sem_acentos(t):
+            c = ord(ch)
+            b.append(c if c < 256 else 0x3F)    # fora do latin-1 vira '?'
+
+    # O QR vem do servidor desenhado como imagem (GS v 0): esses bytes vão
+    # como estão, sem tirar acentos (senão a imagem estraga).
+    ini = 0
+    while True:
+        i = texto.find('\x1dv0', ini)
+        if i < 0 or i + 8 > len(texto):
+            break
+        larg = ord(texto[i + 4]) + 256 * ord(texto[i + 5])
+        alt = ord(texto[i + 6]) + 256 * ord(texto[i + 7])
+        fim = min(len(texto), i + 8 + larg * alt)
+        _txt(texto[ini:i])
+        b += bytes(ord(c) & 0xFF for c in texto[i:fim])
+        ini = fim
+    _txt(texto[ini:])
     b += bytes([0x0A] * max(0, int(linhas_finais)))   # avança papel até a lâmina
     if cortar:
         b += bytes([0x1D, 0x56, 0x01])          # corte parcial
@@ -357,9 +375,11 @@ def api(cfg, metodo, caminho, corpo=None):
 
 def buscar_pendentes(cfg):
     tipos = cfg.get('tipos') or []
-    caminho = '/api/imprimir/pendentes'
+    # qr=imagem: o QR vem desenhado pelo servidor (algumas térmicas montam
+    # mal o QR pelo comando delas e imprimem "QR CREAT ERR!")
+    caminho = '/api/imprimir/pendentes?qr=imagem'
     if len(tipos) == 1:
-        caminho += f'?tipo={tipos[0]}'
+        caminho += f'&tipo={tipos[0]}'
     jobs = api(cfg, 'GET', caminho).get('jobs', [])
     if len(tipos) > 1:
         jobs = [j for j in jobs if j.get('tipo') in tipos]
